@@ -642,7 +642,7 @@ defineExpose({
               <span class="me-text"><span v-for="(p, i) in s.drawn" :key="i" :class="p.special === undefined ? p.cls : 'me-special'" :title="p.special">{{ p.text }}</span></span>
               <span v-if="s.cut > 0" class="me-cut">{{ word('cut', s.cut) }}</span>
             </div>
-            <button v-else-if="s.row.kind === 'fold'" type="button" class="me-row me-fold" :data-me-at="s.at" data-me-fold @click="emit('unfold', s.row.fold)">{{ word('fold', s.row.fold.to - s.row.fold.from) }}</button>
+            <button v-else-if="s.row.kind === 'fold'" type="button" class="me-row me-fold" :data-me-at="s.at" data-me-fold @click="emit('unfold', s.row.fold)"><span class="me-fold-text">{{ word('fold', s.row.fold.to - s.row.fold.from) }}</span></button>
             <div v-else class="me-space" :data-me-at="s.at" :style="{ height: s.row.rows * lineHeight + 'px' }" />
           </template>
         </div>

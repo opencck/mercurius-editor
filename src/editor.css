@@ -26,7 +26,9 @@
 .me-tint-removed, .me-inserted { background: color-mix(in srgb, var(--me-deleted) 14%, transparent); }
 .me-inserted { cursor: auto; }
 .me-space { background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--me-line) 5px 6px); opacity: 0.6; }
-.me-fold { justify-content: center; border: 0; padding: 0; font: inherit; color: var(--me-dim); background: color-mix(in srgb, currentColor 7%, transparent); cursor: pointer; }
+.me-fold { justify-content: flex-start; border: 0; padding: 0; font: inherit; color: var(--me-dim); background: color-mix(in srgb, currentColor 7%, transparent); cursor: pointer; }
+/* in sight however far to the side the text is scrolled */
+.me-fold-text { position: sticky; left: 0; padding-inline: 2ch; }
 .me-fold:hover { color: var(--me-text); }
 .me-special { color: var(--me-deleted); outline: 1px solid var(--me-deleted); border-radius: 2px; }
 .me-cut { color: var(--me-dim); font-style: italic; user-select: none; -webkit-user-select: none; }
