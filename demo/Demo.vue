@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { Editor, linesOf, type Block, type Fold, type Piece } from '../src/index.js';
 
 // Documents to look at and to measure the component by; the address picks one: ?doc=big&wrap=1
@@ -13,7 +13,9 @@ const q = new URLSearchParams(location.search);
 const doc = ref(q.get('doc') ?? 'small');
 const wrap = ref(q.get('wrap') === '1');
 const changes = ref(q.get('changes') === '1');
-const lines = computed(() => linesOf(DOCS[doc.value]!()));
+const lines = shallowRef<readonly string[]>([]);
+watch(doc, d => (lines.value = linesOf(DOCS[d]!())), { immediate: true });
+const editable = ref(q.get('edit') === '1');
 const piecesOf = (n: number): Piece[] => lines.value[n]!.split(/(\b(?:const|function|return|string)\b|"[^"]*"|\d+)/).filter(t => t !== '')
   .map(text => ({ text, ...(/^(const|function|return|string)$/.test(text) ? { cls: 'k' } : text.startsWith('"') ? { cls: 's' } : /^\d+$/.test(text) ? { cls: 'n' } : {}) }));
 const marks = computed(() => new Map<number, 'added' | 'modified' | 'deleted'>(changes.value ? [[1, 'modified'], [3, 'added'], [6, 'deleted']] : []));
@@ -28,9 +30,10 @@ const editor = ref<{ openFind: () => void; goTo: (line: number) => Promise<void>
       <button v-for="(_, k) in DOCS" :key="k" @click="doc = String(k)">{{ k }}</button>
       <label><input v-model="wrap" type="checkbox"> wrap</label>
       <label><input v-model="changes" type="checkbox"> changes</label>
+      <label><input v-model="editable" type="checkbox"> edit</label>
       <button @click="editor?.openFind()">find</button>
       <button @click="editor?.goTo(Math.floor(lines.length / 2))">middle</button>
     </nav>
-    <main><Editor ref="editor" :lines="lines" :pieces-of="piecesOf" :wrap="wrap" :marks="marks" :blocks="blocks" :folds="folds" label="demo" @unfold="folds = []" /></main>
+    <main><Editor ref="editor" :lines="lines" :pieces-of="piecesOf" :wrap="wrap" :editable="editable" :marks="marks" :blocks="blocks" :folds="folds" label="demo" @unfold="folds = []" @change="lines = $event" /></main>
   </div>
 </template>

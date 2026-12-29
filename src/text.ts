@@ -93,3 +93,9 @@ export function drawnOf(line: string, pieces: readonly Piece[] | undefined): Dra
   }
   return out;
 }
+
+/** What the lines of a text do not keep of it: its breaks and its first mark. `eol: null` — the breaks differ: joined again, the text would be another one. */
+export function formatOf(text: string): { eol: '\n' | '\r\n' | '\r' | null; bom: boolean } {
+  const kinds = new Set(text.match(/\r\n|\n|\r/g) ?? ['\n']);
+  return { eol: kinds.size > 1 ? null : ([...kinds][0] as '\n' | '\r\n' | '\r'), bom: text.charCodeAt(0) === 0xfeff };
+}

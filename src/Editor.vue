@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from 'vue';
 import { boxesOf, chAt, type Box } from './dom.js';
+import { apply, deletion, endOf, indentOf, inverse, replaced, shifted, type Change } from './edit.js';
 import { Heights } from './heights.js';
+import { History, type Kind } from './history.js';
 import { byChar, byLines, byWord, toLineEnd, toLineStart } from './move.js';
 import { rowsOf, type Block, type Fold, type Row } from './rows.js';
 import { find, MAX_MATCHES, nextMatch, type Match } from './search.js';
-import { clamp, drawnOf, isEmpty, MAX_SHOWN, ordered, same, textOf, wordAt, type Piece, type Pos, type Selection } from './text.js';
+import { clamp, drawnOf, isEmpty, MAX_SHOWN, linesOf, ordered, same, textOf, wordAt, type Piece, type Pos, type Selection } from './text.js';
 import { WORDS, type Words } from './words.js';
 
 // A document on the screen: only the rows that are seen are in the page, so a file of any length opens and scrolls at
@@ -27,10 +29,12 @@ const props = withDefaults(defineProps<{
   /** the numbers beside the lines; without it — from 1 */
   numberOf?: ((line: number) => number | string) | null;
   wrap?: boolean;
+  /** the text may be changed; what was changed comes with `change`, and the application gives it back in `lines` */
+  editable?: boolean;
   /** what the document is, for a screen reader */
   label?: string;
   words?: Partial<Words>;
-}>(), { piecesOf: null, marks: () => new Map(), tints: () => new Map(), blocks: () => [], folds: () => [], numberOf: null, wrap: false, label: '', words: () => ({}) });
+}>(), { piecesOf: null, marks: () => new Map(), tints: () => new Map(), blocks: () => [], folds: () => [], numberOf: null, wrap: false, editable: false, label: '', words: () => ({}) });
 type Mark = 'added' | 'modified' | 'deleted';
 type Tint = 'added' | 'removed' | 'changed';
 
@@ -41,9 +45,13 @@ const emit = defineEmits<{
   mark: [number];
   unfold: [Fold];
   scroll: [{ top: number; left: number }];
+  change: [readonly string[]];
 }>();
 
 const word = (k: keyof Words, n?: number): string => (props.words[k] ?? WORDS[k]).replace('{n}', String(n ?? ''));
+
+/** the document on the screen: what was typed is here at once, before the application gives it back */
+const doc = shallowRef<readonly string[]>(toRaw(props.lines));
 
 const box = ref<HTMLElement | null>(null);
 const sheet = ref<HTMLElement | null>(null);
@@ -78,7 +86,7 @@ function zoomOf(): number {
 const table = shallowRef(rowsOf(0));
 const gutter = computed(() => {
   const n = props.numberOf;
-  const last = props.lines.length - 1;
+  const last = doc.value.length - 1;
   return Math.max(2, String(n === null ? last + 1 : n(Math.max(0, last))).length);
 });
 const columns = computed(() => Math.max(20, Math.floor((width.value - (gutter.value + 4) * charWidth.value) / charWidth.value)));
@@ -87,13 +95,27 @@ function guess(row: Row): number {
   if (row.kind === 'space') {
     return row.rows * lineHeight.value;
   }
-  const text = row.kind === 'line' ? props.lines[row.line]! : row.kind === 'inserted' ? row.at.text : '';
+  const text = row.kind === 'line' ? doc.value[row.line]! : row.kind === 'inserted' ? row.at.text : '';
   return props.wrap ? Math.max(1, Math.ceil(Math.min(text.length, MAX_SHOWN) / columns.value)) * lineHeight.value : lineHeight.value;
 }
 
 function layout(): void {
-  table.value = rowsOf(props.lines.length, props.blocks, props.folds);
+  table.value = rowsOf(doc.value.length, props.blocks, props.folds);
   heights.reset(table.value.rows.length, i => guess(table.value.rows[i]!));
+  version.value++;
+}
+
+/** After a change the rows that stayed keep the heights they came out with: the text above does not jump. */
+function relayout(c: Change): void {
+  const old = table.value;
+  const by = c.text.length - 1 - (c.to.line - c.from.line);
+  const known = props.wrap ? old.rows.map((_, i) => heights.heightOf(i)) : [];
+  table.value = rowsOf(doc.value.length, props.blocks, props.folds);
+  heights.reset(table.value.rows.length, (i) => {
+    const row = table.value.rows[i]!;
+    const was = row.kind !== 'line' || (row.line >= c.from.line && row.line <= c.from.line + c.text.length - 1) ? undefined : old.of[row.line < c.from.line ? row.line : row.line - by];
+    return (was === undefined ? undefined : known[was]) ?? guess(row);
+  });
   version.value++;
 }
 layout();
@@ -114,10 +136,15 @@ const top = computed(() => {
   void version.value;
   return heights.topOf(from.value);
 });
+/** Colours made for an older text of the line are not of this one: until new ones come the line is plain. */
+function coloursOf(line: number): readonly Piece[] | undefined {
+  const pieces = props.piecesOf?.(line);
+  return !props.editable || pieces?.map(p => p.text).join('') === doc.value[line] ? pieces : undefined;
+}
 const shown = computed(() => table.value.rows.slice(from.value, to.value).map((row, i) => ({
   row, at: from.value + i,
-  drawn: row.kind === 'line' ? drawnOf(props.lines[row.line] ?? '', props.piecesOf?.(row.line)) : row.kind === 'inserted' ? drawnOf(row.at.text, row.at.pieces) : [],
-  cut: Math.max(0, (row.kind === 'line' ? (props.lines[row.line] ?? '').length : row.kind === 'inserted' ? row.at.text.length : 0) - MAX_SHOWN),
+  drawn: row.kind === 'line' ? drawnOf(doc.value[row.line] ?? '', coloursOf(row.line)) : row.kind === 'inserted' ? drawnOf(row.at.text, row.at.pieces) : [],
+  cut: Math.max(0, (row.kind === 'line' ? (doc.value[row.line] ?? '').length : row.kind === 'inserted' ? row.at.text.length : 0) - MAX_SHOWN),
 })));
 
 /** the longest line in characters, a tab for four: the sheet is as wide from the start, whichever lines are in it */
@@ -130,7 +157,7 @@ const longest = computed(() => {
     }
     most = Math.max(most, n);
   };
-  props.lines.forEach(see);
+  doc.value.forEach(see);
   props.blocks.forEach(b => 'lines' in b && b.lines.forEach(l => see(l.text)));
   return most;
 });
@@ -196,7 +223,7 @@ const focused = ref(false);
 let goal: number | null = null;
 
 function select(head: Pos, anchor: Pos = head, keepGoal = false): void {
-  const s = { anchor: clamp(props.lines, anchor), head: clamp(props.lines, head) };
+  const s = { anchor: clamp(doc.value, anchor), head: clamp(doc.value, head) };
   if (!keepGoal) {
     goal = null;
   }
@@ -206,7 +233,7 @@ function select(head: Pos, anchor: Pos = head, keepGoal = false): void {
   }
 }
 
-const selectedText = (): string => (isEmpty(selection.value) ? '' : textOf(props.lines, ...ordered(selection.value)));
+const selectedText = (): string => (isEmpty(selection.value) ? '' : textOf(doc.value, ...ordered(selection.value)));
 
 type Painted = Box & { key: string; cls: string };
 const painted = shallowRef<Painted[]>([]);
@@ -292,11 +319,11 @@ let origin: [Pos, Pos] | null = null;
 
 function stretch(p: Pos): [Pos, Pos] {
   if (unit === 2) {
-    const [a, b] = wordAt(props.lines[p.line] ?? '', p.ch);
+    const [a, b] = wordAt(doc.value[p.line] ?? '', p.ch);
     return [{ line: p.line, ch: a }, { line: p.line, ch: b }];
   }
   if (unit === 3) {
-    return [{ line: p.line, ch: 0 }, p.line + 1 < props.lines.length ? { line: p.line + 1, ch: 0 } : toLineEnd(props.lines, p)];
+    return [{ line: p.line, ch: 0 }, p.line + 1 < doc.value.length ? { line: p.line + 1, ch: 0 } : toLineEnd(doc.value, p)];
   }
   return [p, p];
 }
@@ -414,9 +441,152 @@ async function reveal(p: Pos, middle = false): Promise<void> {
 
 /** The line is counted from 0. */
 async function goTo(line: number, ch = 0): Promise<void> {
-  const p = clamp(props.lines, { line, ch });
+  const p = clamp(doc.value, { line, ch });
   select(p);
   await reveal(p, true);
+}
+
+// --- changing
+const history = new History();
+const indent = computed(() => (props.editable ? indentOf(doc.value) : ''));
+
+function put(c: Change, kind: Kind, after?: Selection): void {
+  const deed = { change: c, back: inverse(doc.value, c) };
+  const at = endOf(c);
+  const next = after ?? { anchor: at, head: at };
+  history.add(deed, selection.value, next, kind, Date.now());
+  doc.value = apply(doc.value, c);
+  relayout(c);
+  changed(next);
+}
+
+function changed(next: Selection): void {
+  if (finding.value) {
+    matches.value = find(doc.value, query.value, matchCase.value);
+  }
+  emit('change', doc.value);
+  select(next.head, next.anchor);
+  void nextTick(() => reveal(selection.value.head));
+}
+
+function takeStep(dir: 'undo' | 'redo'): void {
+  const got = history[dir](doc.value);
+  if (got !== null) {
+    doc.value = got.lines;
+    layout();
+    changed(got.selection);
+  }
+}
+
+function type(text: string): void {
+  if (text !== '') {
+    put(replaced(selection.value, text), text.length <= 2 && isEmpty(selection.value) ? 'type' : 'other');
+  }
+}
+
+const DELETES: Record<string, ['char' | 'word' | 'line', 1 | -1]> = {
+  deleteContentBackward: ['char', -1], deleteContentForward: ['char', 1], deleteWordBackward: ['word', -1], deleteWordForward: ['word', 1],
+  deleteSoftLineBackward: ['line', -1], deleteHardLineBackward: ['line', -1], deleteSoftLineForward: ['line', 1], deleteHardLineForward: ['line', 1],
+};
+
+// The field holds a space on each side of its caret: a keyboard on the screen says "delete" only when there is something
+// to delete. What is typed never stays in it.
+// ref: clients/ui/packages/editor/references/codemirror-view/src/input.ts@fbff59b:L854-L890 — `beforeinput` как источник удаления и ввода; отступление: поле пустое, а не сам документ, поэтому правка берётся только из событий
+function rest(): void {
+  if (field.value !== null && props.editable) {
+    field.value.value = '  ';
+    field.value.setSelectionRange(1, 1);
+  }
+}
+
+const composing = ref(false);
+
+function onBeforeInput(e: InputEvent): void {
+  // a composed word cannot be refused: it is taken whole when it is done
+  if (composing.value || e.inputType === 'insertCompositionText' || e.inputType === 'insertFromComposition') {
+    return;
+  }
+  e.preventDefault();
+  if (!props.editable) {
+    return;
+  }
+  const del = DELETES[e.inputType];
+  if (del !== undefined) {
+    const c = isEmpty(selection.value) ? deletion(doc.value, selection.value.head, ...del) : replaced(selection.value, '');
+    if (c !== null) {
+      put(c, isEmpty(selection.value) && del[0] === 'char' ? 'delete' : 'other');
+    }
+  } else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+    const [a] = ordered(selection.value);
+    put(replaced(selection.value, '\n' + /^[ \t]*/.exec((doc.value[a.line] ?? '').slice(0, a.ch))![0]), 'other');
+  } else if (e.inputType === 'insertText' || e.inputType === 'insertReplacementText') {
+    type(e.data ?? e.dataTransfer?.getData('text/plain') ?? '');
+  } else if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+    takeStep(e.inputType === 'historyUndo' ? 'undo' : 'redo');
+  }
+}
+
+function onInput(): void {
+  if (!composing.value) {
+    rest();
+  }
+}
+
+function onComposed(e: CompositionEvent): void {
+  composing.value = false;
+  if (props.editable) {
+    type(e.data);
+  }
+  // the browser writes the word into the field after this event
+  setTimeout(onInput, 0);
+}
+
+function onPaste(e: ClipboardEvent): void {
+  if (props.editable) {
+    e.preventDefault();
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (text !== '') {
+      put(replaced(selection.value, text), 'other');
+    }
+  }
+}
+
+function onCut(e: ClipboardEvent): void {
+  onCopy(e);
+  if (props.editable && e.defaultPrevented) {
+    put(replaced(selection.value, ''), 'other');
+  }
+}
+
+/** After Escape the next Tab goes to the next element of the page: the editor is no trap for a keyboard. */
+let leaving = false;
+
+function onTab(e: KeyboardEvent): void {
+  if (leaving || !props.editable || e.ctrlKey || e.metaKey || e.altKey) {
+    return;
+  }
+  e.preventDefault();
+  const [a, b] = ordered(selection.value);
+  if (e.shiftKey || a.line !== b.line) {
+    const got = shifted(doc.value, selection.value, indent.value, e.shiftKey ? -1 : 1);
+    if (got !== null) {
+      put(got.change, 'other', got.selection);
+    }
+  } else {
+    put(replaced(selection.value, indent.value === '\t' ? '\t' : ' '.repeat(indent.value.length - (a.ch % indent.value.length))), 'other');
+  }
+}
+
+/** where the field stands: by the caret, so that the words a keyboard offers come up beside it */
+const fieldAt = computed(() => {
+  const caret = painted.value.find(p => p.cls === 'me-caret');
+  return caret === undefined || caret.top < scrollTop.value || caret.top + caret.height > scrollTop.value + height.value
+    ? { top: scrollTop.value + 'px' } : { top: caret.top + 'px', left: caret.left + 'px' };
+});
+
+function onFocus(): void {
+  focused.value = true;
+  rest();
 }
 
 // --- keyboard
@@ -432,10 +602,10 @@ function vertical(p: Pos, dir: 1 | -1): Pos {
     if (y > b.top && y < b.bottom) {
       return place({ clientX: goal, clientY: y });
     }
-    return byLines(props.lines, p, dir, p.ch);
+    return byLines(doc.value, p, dir, p.ch);
   }
   goal ??= p.ch;
-  return byLines(props.lines, p, dir, goal);
+  return byLines(doc.value, p, dir, goal);
 }
 
 function moved(e: KeyboardEvent, p: Pos): Pos | null {
@@ -443,14 +613,14 @@ function moved(e: KeyboardEvent, p: Pos): Pos | null {
   const words = mac ? e.altKey : e.ctrlKey;
   const page = Math.max(1, Math.floor(height.value / lineHeight.value) - 1);
   switch (e.key) {
-    case 'ArrowLeft': return mac && e.metaKey ? toLineStart(props.lines, p) : words ? byWord(props.lines, p, -1) : byChar(props.lines, p, -1);
-    case 'ArrowRight': return mac && e.metaKey ? toLineEnd(props.lines, p) : words ? byWord(props.lines, p, 1) : byChar(props.lines, p, 1);
+    case 'ArrowLeft': return mac && e.metaKey ? toLineStart(doc.value, p) : words ? byWord(doc.value, p, -1) : byChar(doc.value, p, -1);
+    case 'ArrowRight': return mac && e.metaKey ? toLineEnd(doc.value, p) : words ? byWord(doc.value, p, 1) : byChar(doc.value, p, 1);
     case 'ArrowUp': return all ? (mac ? { line: 0, ch: 0 } : null) : vertical(p, -1);
-    case 'ArrowDown': return all ? (mac ? clamp(props.lines, { line: Infinity, ch: 0 }) : null) : vertical(p, 1);
-    case 'Home': return all ? { line: 0, ch: 0 } : toLineStart(props.lines, p);
-    case 'End': return all ? clamp(props.lines, { line: Infinity, ch: 0 }) : toLineEnd(props.lines, p);
-    case 'PageUp': return byLines(props.lines, p, -page, goal ??= p.ch);
-    case 'PageDown': return byLines(props.lines, p, page, goal ??= p.ch);
+    case 'ArrowDown': return all ? (mac ? clamp(doc.value, { line: Infinity, ch: 0 }) : null) : vertical(p, 1);
+    case 'Home': return all ? { line: 0, ch: 0 } : toLineStart(doc.value, p);
+    case 'End': return all ? clamp(doc.value, { line: Infinity, ch: 0 }) : toLineEnd(doc.value, p);
+    case 'PageUp': return byLines(doc.value, p, -page, goal ??= p.ch);
+    case 'PageDown': return byLines(doc.value, p, page, goal ??= p.ch);
     default: return null;
   }
 }
@@ -460,10 +630,28 @@ function onKey(e: KeyboardEvent): void {
     return;
   }
   const mod = mac ? e.metaKey : e.ctrlKey;
-  const key = e.key.toLowerCase();
+  // a layout without latin letters: the key says which one it is
+  const key = /^\p{L}$/u.test(e.key) && !/^[a-z]$/i.test(e.key) && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
+  if (e.key === 'Tab') {
+    onTab(e);
+    leaving = false;
+    return;
+  }
+  leaving = e.key === 'Escape' && !finding.value;
+  if (props.editable && mod && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey && !mac))) {
+    e.preventDefault();
+    takeStep(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+    return;
+  }
+  if (props.editable && !e.shiftKey && ((e.ctrlKey && !e.metaKey && !e.altKey && key === 'h' && !mac) || (mac && e.metaKey && e.altKey && e.code === 'KeyF'))) {
+    e.preventDefault();
+    e.stopPropagation();
+    openFind(true);
+    return;
+  }
   if (mod && !e.altKey && !e.shiftKey && key === 'a') {
     e.preventDefault();
-    select(clamp(props.lines, { line: Infinity, ch: 0 }), { line: 0, ch: 0 });
+    select(clamp(doc.value, { line: Infinity, ch: 0 }), { line: 0, ch: 0 });
     return;
   }
   if (mod && !e.altKey && !e.shiftKey && key === 'f') {
@@ -483,10 +671,11 @@ function onKey(e: KeyboardEvent): void {
     closeFind();
     return;
   }
-  if (mod && !e.altKey && !e.shiftKey && key === 'c' && field.value !== null && !isEmpty(selection.value)) {
+  if (mod && !e.altKey && !e.shiftKey && (key === 'c' || key === 'x') && field.value !== null && !isEmpty(selection.value)) {
     // a browser asks for the text only when something is selected in the field
     field.value.value = ' ';
     field.value.select();
+    setTimeout(rest, 0);
     return;
   }
   const vert = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'PageUp' || e.key === 'PageDown';
@@ -524,9 +713,44 @@ const matchCase = ref(false);
 const matches = shallowRef<Match[]>([]);
 const current = ref(-1);
 const findField = ref<HTMLInputElement | null>(null);
+const replacing = ref(false);
+const replacement = ref('');
+
+function replaceOne(): void {
+  const m = matches.value[current.value];
+  if (m !== undefined) {
+    put({ from: { line: m.line, ch: m.from }, to: { line: m.line, ch: m.to }, text: linesOf(replacement.value) }, 'other');
+    const { line, ch } = selection.value.head;
+    current.value = nextMatch(matches.value, line, ch);
+    void nextTick(show);
+  }
+}
+
+/** Every match, also those past the number that is shown, is one change of the lines from the first to the last. */
+function replaceAll(): void {
+  const all = find(doc.value, query.value, matchCase.value, Infinity);
+  const [first, last] = [all[0], all.at(-1)];
+  if (first === undefined || last === undefined) {
+    return;
+  }
+  const text: string[] = [];
+  let at = 0;
+  for (let line = first.line; line <= last.line; line++) {
+    const was = doc.value[line]!;
+    let now = '';
+    let from = 0;
+    for (; at < all.length && all[at]!.line === line; at++) {
+      now += was.slice(from, all[at]!.from) + replacement.value;
+      from = all[at]!.to;
+    }
+    text.push(now + was.slice(from));
+  }
+  put({ from: { line: first.line, ch: 0 }, to: { line: last.line, ch: doc.value[last.line]!.length }, text }, 'other');
+  current.value = nextMatch(matches.value, 0, 0);
+}
 
 function search(): void {
-  matches.value = finding.value ? find(props.lines, query.value, matchCase.value) : [];
+  matches.value = finding.value ? find(doc.value, query.value, matchCase.value) : [];
   const [a] = ordered(selection.value);
   current.value = nextMatch(matches.value, a.line, a.ch);
 }
@@ -551,7 +775,8 @@ function step(by: 1 | -1): void {
   }
 }
 
-function openFind(): void {
+function openFind(replace = false): void {
+  replacing.value = props.editable && (replace || replacing.value);
   const text = selectedText();
   if (text !== '' && !text.includes('\n') && text.length < 200) {
     query.value = text;
@@ -576,13 +801,18 @@ const counted = computed(() => (query.value === '' ? '' : matches.value.length =
   : `${current.value + 1}/${matches.value.length}${matches.value.length >= MAX_MATCHES ? '+' : ''}`));
 
 // --- life
-watch(() => [props.lines, props.blocks, props.folds, props.wrap] as const, ([lines], [was]) => {
-  layout();
-  if (lines !== was) {
-    selection.value = { anchor: clamp(props.lines, selection.value.anchor), head: clamp(props.lines, selection.value.head) };
+// a document that is not the one typed here came from outside: what was done to the other one cannot be taken back in it
+watch(() => toRaw(props.lines), (lines) => {
+  if (lines !== doc.value) {
+    doc.value = lines;
+    history.clear();
+    layout();
+    selection.value = { anchor: clamp(lines, selection.value.anchor), head: clamp(lines, selection.value.head) };
     search();
   }
-});
+}, { flush: 'sync' });
+watch(() => [props.blocks, props.folds, props.wrap], layout);
+watch([() => props.editable, field], rest, { flush: 'post' });
 watch(columns, () => {
   if (props.wrap) {
     layout();
@@ -611,21 +841,28 @@ defineExpose({
 </script>
 
 <template>
-  <div class="me" :class="{ 'me-wrap': wrap, 'me-focused': focused }" @copy="onCopy">
+  <div class="me" :class="{ 'me-wrap': wrap, 'me-focused': focused }" @copy="onCopy" @cut="onCut">
     <div v-if="finding" class="me-find" role="search" @keydown.esc.stop.prevent="closeFind">
       <input ref="findField" v-model="query" type="text" :placeholder="word('find')" :aria-label="word('find')" spellcheck="false" autocomplete="off" data-me-query @input="onQuery" @keydown.enter.prevent="step($event.shiftKey ? -1 : 1)">
       <span class="me-count" aria-live="polite" data-me-count>{{ counted }}</span>
+      <button v-if="editable" type="button" :aria-pressed="replacing" :title="word('replace')" :aria-label="word('replace')" data-me-replacing @click="replacing = !replacing">⇄</button>
       <button type="button" :aria-pressed="matchCase" :title="word('matchCase')" @click="matchCase = !matchCase; onQuery()">Aa</button>
       <button type="button" :title="word('previous')" :aria-label="word('previous')" @click="step(-1)">↑</button>
       <button type="button" :title="word('next')" :aria-label="word('next')" @click="step(1)">↓</button>
       <button type="button" :title="word('close')" :aria-label="word('close')" @click="closeFind">✕</button>
     </div>
+    <div v-if="finding && replacing && editable" class="me-find" @keydown.esc.stop.prevent="closeFind">
+      <input v-model="replacement" type="text" :placeholder="word('replace')" :aria-label="word('replace')" spellcheck="false" autocomplete="off" data-me-with @keydown.enter.prevent="replaceOne">
+      <button type="button" class="me-wide" :disabled="matches.length === 0" data-me-replace @click="replaceOne">{{ word('replaceOne') }}</button>
+      <button type="button" class="me-wide" :disabled="matches.length === 0" data-me-replace-all @click="replaceAll">{{ word('replaceAll') }}</button>
+    </div>
     <div ref="box" class="me-box" :style="{ '--me-gutter': gutter + 'ch' }" @scroll.passive="onScroll" @mousedown="onDown">
       <div ref="sheet" class="me-sheet" :style="{ height: total + 'px', minWidth: wrap ? undefined : `calc(${longest + gutter + 5} * 1ch)` }">
         <span ref="probe" class="me-probe" aria-hidden="true">0000000000</span>
         <textarea
-          ref="field" class="me-field" readonly tabindex="0" :aria-label="label" autocomplete="off" autocapitalize="off" spellcheck="false" :style="{ top: scrollTop + 'px' }"
-          @keydown="onKey" @focus="focused = true" @blur="focused = false"
+          ref="field" class="me-field" :class="{ 'me-composing': composing }" :readonly="!editable" tabindex="0" :aria-label="label" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" :style="fieldAt"
+          @keydown="onKey" @focus="onFocus" @blur="focused = false" @beforeinput="onBeforeInput($event as InputEvent)" @input="onInput" @paste="onPaste"
+          @compositionstart="composing = editable" @compositionend="onComposed"
         />
         <div class="me-rows" :style="{ transform: `translateY(${top}px)` }">
           <template v-for="s in shown" :key="s.row.key">

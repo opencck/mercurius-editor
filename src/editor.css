@@ -47,3 +47,7 @@
 .me-count { min-width: 5em; color: var(--me-dim); font-variant-numeric: tabular-nums; }
 .me-find button { min-width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .me-find button:hover, .me-find button[aria-pressed='true'] { background: color-mix(in srgb, currentColor 14%, transparent); }
+/* a word that is being composed stands over the text at the caret */
+.me-field.me-composing { z-index: 3; width: 24ch; max-width: 60%; height: 1lh; opacity: 1; color: var(--me-text); background: var(--me-ground, Canvas); outline: 1px solid var(--me-accent); white-space: pre; }
+.me-find button.me-wide { padding-inline: 8px; }
+.me-find button:disabled { opacity: 0.5; cursor: default; }
