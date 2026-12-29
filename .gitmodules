@@ -1,0 +1,20 @@
+[submodule "references/codemirror-view"]
+	path = references/codemirror-view
+	url = https://github.com/codemirror/view.git
+	update = none
+	shallow = true
+[submodule "references/codemirror-state"]
+	path = references/codemirror-state
+	url = https://github.com/codemirror/state.git
+	update = none
+	shallow = true
+[submodule "references/codemirror-commands"]
+	path = references/codemirror-commands
+	url = https://github.com/codemirror/commands.git
+	update = none
+	shallow = true
+[submodule "references/codemirror-merge"]
+	path = references/codemirror-merge
+	url = https://github.com/codemirror/merge.git
+	update = none
+	shallow = true

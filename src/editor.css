@@ -1,0 +1,47 @@
+/* The look of the component; the application sets the variables of its theme on any element around it. */
+.me {
+  --me-bg: transparent; --me-text: currentColor; --me-dim: color-mix(in srgb, currentColor 45%, transparent);
+  --me-line: color-mix(in srgb, currentColor 18%, transparent); --me-accent: #2fd0ef;
+  --me-select: color-mix(in srgb, var(--me-accent) 28%, transparent); --me-match: color-mix(in srgb, #d9a935 35%, transparent);
+  --me-added: #3fb950; --me-modified: #3b8eea; --me-deleted: #e5534b; --me-row: 1.5; --me-font: ui-monospace, monospace; --me-size: 13px;
+}
+.me { position: relative; display: flex; flex-direction: column; min-height: 0; height: 100%; color: var(--me-text); background: var(--me-bg); }
+.me-box { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; font-family: var(--me-font); font-size: var(--me-size); line-height: var(--me-row); font-variant-ligatures: none; tab-size: 4; cursor: text; }
+.me-sheet { position: relative; min-width: 100%; }
+.me-rows { position: absolute; inset-inline: 0; top: 0; will-change: transform; }
+.me-row { display: flex; min-width: 100%; min-height: 1lh; white-space: pre; }
+.me-wrap .me-row { white-space: pre-wrap; overflow-wrap: anywhere; }
+.me-text { display: block; min-height: 1lh; padding-inline-end: 1ch; }
+.me-wrap .me-text { flex: 1; min-width: 0; }
+.me-gutter { position: sticky; left: 0; z-index: 2; display: flex; flex: none; box-sizing: border-box; width: calc(var(--me-gutter) + 1.6ch + 4px); padding-inline: 1ch 0; margin-inline-end: 1ch; background: var(--me-ground, var(--me-bg)); color: var(--me-dim); user-select: none; -webkit-user-select: none; cursor: default; }
+.me-no { flex: 1; text-align: end; }
+.me-mark { flex: none; align-self: stretch; width: 4px; margin-inline-start: 0.6ch; padding: 0; border: 0; cursor: pointer; background: transparent; }
+.me-gutter:not(:has(.me-mark)) { padding-inline-end: calc(4px + 0.6ch); }
+.me-mark-added { background: var(--me-added); }
+.me-mark-modified { background: var(--me-modified); }
+.me-mark-deleted { background: linear-gradient(to bottom, var(--me-deleted) 3px, transparent 3px); }
+.me-mark:hover { box-shadow: 0 0 0 1px currentColor; }
+.me-tint-added { background: color-mix(in srgb, var(--me-added) 16%, transparent); }
+.me-tint-changed { background: color-mix(in srgb, var(--me-modified) 14%, transparent); }
+.me-tint-removed, .me-inserted { background: color-mix(in srgb, var(--me-deleted) 14%, transparent); }
+.me-inserted { cursor: auto; }
+.me-space { background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--me-line) 5px 6px); opacity: 0.6; }
+.me-fold { justify-content: center; border: 0; padding: 0; font: inherit; color: var(--me-dim); background: color-mix(in srgb, currentColor 7%, transparent); cursor: pointer; }
+.me-fold:hover { color: var(--me-text); }
+.me-special { color: var(--me-deleted); outline: 1px solid var(--me-deleted); border-radius: 2px; }
+.me-cut { color: var(--me-dim); font-style: italic; user-select: none; -webkit-user-select: none; }
+.me-paint { position: absolute; z-index: 1; pointer-events: none; }
+.me-selected { background: var(--me-select); }
+.me-match { background: var(--me-match); border-radius: 2px; }
+.me-match-on { outline: 1px solid var(--me-text); }
+.me-caret { width: 2px; background: var(--me-accent); animation: me-blink 1.1s steps(1) infinite; }
+@keyframes me-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .me-caret { animation: none; } }
+.me-probe { position: absolute; visibility: hidden; white-space: pre; }
+.me-field { position: absolute; left: 0; width: 1px; height: 1em; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; font: inherit; }
+.me-find { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--me-line); font-size: 13px; }
+.me-find input { flex: 1; min-width: 6em; max-width: 24em; padding: 2px 6px; border: 1px solid var(--me-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.me-find input:focus-visible, .me-find button:focus-visible { outline: 2px solid var(--me-accent); outline-offset: 1px; }
+.me-count { min-width: 5em; color: var(--me-dim); font-variant-numeric: tabular-nums; }
+.me-find button { min-width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.me-find button:hover, .me-find button[aria-pressed='true'] { background: color-mix(in srgb, currentColor 14%, transparent); }

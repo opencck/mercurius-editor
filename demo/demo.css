@@ -1,0 +1,8 @@
+html, body, #app { height: 100%; margin: 0; }
+body { background: #070d18; color: #e8f1f7; font: 14px system-ui; }
+body.light { background: #f6f9fc; color: #0b1422; }
+.demo { display: flex; flex-direction: column; height: 100%; }
+.demo nav { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+.demo main { flex: 1; min-height: 0; --me-ground: #070d18; }
+.light .demo main { --me-ground: #f6f9fc; }
+.k { color: #c792ea; } .s { color: #9ece6a; } .n { color: #e0af68; }
