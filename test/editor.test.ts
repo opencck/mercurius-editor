@@ -42,6 +42,17 @@ describe('Editor', () => {
     expect(w.findAll('.me-text > span').map(s => s.classes())).toEqual([['k'], []]);
   });
 
+  it('puts a word beside a line, and answers a press on it alone', async () => {
+    const w = await make({ lines: ['a', 'b', 'c'], asides: new Map([[0, { text: '<b>Ann</b>', title: 'why', press: true }], [2, { text: 'new' }]]) });
+    expect(w.find('b').exists()).toBe(false);
+    expect(w.findAll('.me-aside').map(a => a.text())).toEqual(['<b>Ann</b>', '', 'new']);
+    expect(w.findAll('button.me-aside')).toHaveLength(1);
+    await w.get('[data-me-aside="0"]').trigger('click');
+    expect(w.emitted('aside')).toEqual([[0]]);
+    await w.setProps({ asides: null });
+    expect(w.find('.me-aside').exists()).toBe(false);
+  });
+
   it('names a hidden character', async () => {
     const w = await make({ lines: ['a\u202eb'] });
     expect(w.find('.me-special').attributes('title')).toBe('U+202E');

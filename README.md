@@ -8,7 +8,7 @@ other dependencies.
 - Only the rows on the screen are in the page: 20,000 lines open and scroll at once, with or without wrapping.
 - Own selection by mouse and keyboard, copying, search, going to a line.
 - Editing with undo, paste as plain text, indents, search and replace; the application keeps the text.
-- Marks beside the line numbers, tinted lines, text put in between the lines and folds — for showing changes.
+- Marks and words beside the line numbers (who wrote a line), tinted lines, text put in between the lines and folds — for showing changes.
 - Hidden characters and those that turn the order of the text around are shown as marks with their codes.
 - No markup of a document is ever rendered; works under a strict content security policy.
 

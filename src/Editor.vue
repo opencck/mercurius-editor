@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<{
   piecesOf?: ((line: number) => readonly Piece[] | undefined) | null;
   /** a strip by the number of a line */
   marks?: ReadonlyMap<number, Mark>;
+  /** a word to the left of the numbers, by the line it stands at; null — there is no such column */
+  asides?: ReadonlyMap<number, Aside> | null;
   /** the ground of a line */
   tints?: ReadonlyMap<number, Tint>;
   blocks?: readonly Block[];
@@ -34,7 +36,8 @@ const props = withDefaults(defineProps<{
   /** what the document is, for a screen reader */
   label?: string;
   words?: Partial<Words>;
-}>(), { piecesOf: null, marks: () => new Map(), tints: () => new Map(), blocks: () => [], folds: () => [], numberOf: null, wrap: false, editable: false, label: '', words: () => ({}) });
+}>(), { piecesOf: null, marks: () => new Map(), asides: null, tints: () => new Map(), blocks: () => [], folds: () => [], numberOf: null, wrap: false, editable: false, label: '', words: () => ({}) });
+type Aside = { text: string; title?: string; /** it answers a press */ press?: boolean };
 type Mark = 'added' | 'modified' | 'deleted';
 type Tint = 'added' | 'removed' | 'changed';
 
@@ -43,6 +46,8 @@ const emit = defineEmits<{
   select: [Selection];
   /** the mark of a line was pressed */
   mark: [number];
+  /** the word beside a line was pressed */
+  aside: [number];
   unfold: [Fold];
   scroll: [{ top: number; left: number }];
   change: [readonly string[]];
@@ -89,7 +94,9 @@ const gutter = computed(() => {
   const last = doc.value.length - 1;
   return Math.max(2, String(n === null ? last + 1 : n(Math.max(0, last))).length);
 });
-const columns = computed(() => Math.max(20, Math.floor((width.value - (gutter.value + 4) * charWidth.value) / charWidth.value)));
+/** letters of the column of words */
+const aside = computed(() => (props.asides === null ? 0 : width.value >= 90 * charWidth.value ? 26 : 12));
+const columns = computed(() => Math.max(20, Math.floor((width.value - (gutter.value + aside.value + 4) * charWidth.value) / charWidth.value)));
 
 function guess(row: Row): number {
   if (row.kind === 'space') {
@@ -427,7 +434,7 @@ async function reveal(p: Pos, middle = false): Promise<void> {
     const x = (caret.left - b.left) / zoom;
     const above = (caret.top - b.top) / zoom;
     const below = above + caret.height / zoom - seen;
-    const edge = (gutter.value + 3) * charWidth.value;
+    const edge = (gutter.value + aside.value + 3) * charWidth.value;
     if (x < edge) {
       box.value.scrollLeft -= edge - x + 4 * charWidth.value;
     } else if (x > box.value.clientWidth - charWidth.value) {
@@ -856,8 +863,8 @@ defineExpose({
       <button type="button" class="me-wide" :disabled="matches.length === 0" data-me-replace @click="replaceOne">{{ word('replaceOne') }}</button>
       <button type="button" class="me-wide" :disabled="matches.length === 0" data-me-replace-all @click="replaceAll">{{ word('replaceAll') }}</button>
     </div>
-    <div ref="box" class="me-box" :style="{ '--me-gutter': gutter + 'ch' }" @scroll.passive="onScroll" @mousedown="onDown">
-      <div ref="sheet" class="me-sheet" :style="{ height: total + 'px', minWidth: wrap ? undefined : `calc(${longest + gutter + 5} * 1ch)` }">
+    <div ref="box" class="me-box" :style="{ '--me-gutter': gutter + aside + 'ch', '--me-aside': aside + 'ch' }" @scroll.passive="onScroll" @mousedown="onDown">
+      <div ref="sheet" class="me-sheet" :style="{ height: total + 'px', minWidth: wrap ? undefined : `calc(${longest + gutter + aside + 5} * 1ch)` }">
         <span ref="probe" class="me-probe" aria-hidden="true">0000000000</span>
         <textarea
           ref="field" class="me-field" :class="{ 'me-composing': composing }" :readonly="!editable" tabindex="0" :aria-label="label" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" :style="fieldAt"
@@ -868,6 +875,10 @@ defineExpose({
           <template v-for="s in shown" :key="s.row.key">
             <div v-if="s.row.kind === 'line'" class="me-row" :class="tints.has(s.row.line) ? 'me-tint-' + tints.get(s.row.line) : undefined" :data-me-at="s.at" :data-me-line="s.row.line">
               <span class="me-gutter">
+                <template v-if="asides !== null">
+                  <button v-if="asides.get(s.row.line)?.press" type="button" tabindex="-1" class="me-aside" :title="asides.get(s.row.line)?.title" :data-me-aside="s.row.line" @click="emit('aside', s.row.line)">{{ asides.get(s.row.line)?.text }}</button>
+                  <span v-else class="me-aside" :title="asides.get(s.row.line)?.title">{{ asides.get(s.row.line)?.text }}</span>
+                </template>
                 <span class="me-no">{{ numberOf === null ? s.row.line + 1 : numberOf(s.row.line) }}</span>
                 <button v-if="marks.has(s.row.line)" type="button" tabindex="-1" class="me-mark" :class="'me-mark-' + marks.get(s.row.line)" :data-me-mark="marks.get(s.row.line)" @click="emit('mark', s.row.line)" />
               </span>

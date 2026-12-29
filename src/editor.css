@@ -15,6 +15,9 @@
 .me-wrap .me-text { flex: 1; min-width: 0; }
 .me-gutter { position: sticky; left: 0; z-index: 2; display: flex; flex: none; box-sizing: border-box; width: calc(var(--me-gutter) + 1.6ch + 4px); padding-inline: 1ch 0; margin-inline-end: 1ch; background: var(--me-ground, var(--me-bg)); color: var(--me-dim); user-select: none; -webkit-user-select: none; cursor: default; }
 .me-no { flex: 1; text-align: end; }
+.me-aside { flex: none; width: calc(var(--me-aside) - 1ch); max-height: 1lh; padding: 0; border: 0; overflow: hidden; background: transparent; color: inherit; font: inherit; text-align: start; text-overflow: ellipsis; white-space: pre; }
+button.me-aside { cursor: pointer; }
+button.me-aside:hover { color: var(--me-text); text-decoration: underline; }
 .me-mark { flex: none; align-self: stretch; width: 4px; margin-inline-start: 0.6ch; padding: 0; border: 0; cursor: pointer; background: transparent; }
 .me-gutter:not(:has(.me-mark)) { padding-inline-end: calc(4px + 0.6ch); }
 .me-mark-added { background: var(--me-added); }
