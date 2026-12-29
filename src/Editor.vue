@@ -61,6 +61,20 @@ const height = ref(0);
 const width = ref(0);
 const scrollTop = ref(0);
 
+/**
+ * How much larger the screen shows the px of the layout: a pane may have its own zoom, and then a box measured on the
+ * screen and a scroll count in different px.
+ */
+function zoomOf(): number {
+  const el = box.value;
+  if (el === null) {
+    return 1;
+  }
+  const own = (el as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom;
+  const seen = own ?? el.getBoundingClientRect().width / el.offsetWidth;
+  return Number.isFinite(seen) && Math.abs(seen - 1) > 0.005 ? seen : 1;
+}
+
 const table = shallowRef(rowsOf(0));
 const gutter = computed(() => {
   const n = props.numberOf;
@@ -133,12 +147,13 @@ function measure(): void {
     return;
   }
   const first = heights.at(scrollTop.value);
+  const zoom = zoomOf();
   let above = 0;
   let changed = false;
   for (const el of sheet.value.querySelectorAll<HTMLElement>('[data-me-at]')) {
     const at = Number(el.dataset.meAt);
     const was = heights.heightOf(at);
-    const now = el.getBoundingClientRect().height;
+    const now = el.getBoundingClientRect().height / zoom;
     if (now > 0 && heights.set(at, now)) {
       changed = true;
       above += at < first ? now - was : 0;
@@ -159,10 +174,12 @@ function size(): void {
   }
   height.value = box.value.clientHeight;
   width.value = box.value.clientWidth;
+  const zoom = zoomOf();
   const b = probe.value?.getBoundingClientRect();
-  if (b !== undefined && b.width > 0 && (Math.abs(b.height - lineHeight.value) > 0.01 || Math.abs(b.width / 10 - charWidth.value) > 0.01)) {
-    lineHeight.value = b.height;
-    charWidth.value = b.width / 10;
+  const [line, char] = b === undefined ? [0, 0] : [b.height / zoom, b.width / zoom / 10];
+  if (char > 0 && (Math.abs(line - lineHeight.value) > 0.01 || Math.abs(char - charWidth.value) > 0.01)) {
+    lineHeight.value = line;
+    charWidth.value = char;
     layout();
   }
 }
@@ -196,10 +213,12 @@ const painted = shallowRef<Painted[]>([]);
 
 /** The boxes of the selection, the matches and the caret for the rows in the page. */
 function paint(): void {
-  const origin = sheet.value?.getBoundingClientRect();
-  if (origin === undefined) {
+  if (box.value === null) {
     return;
   }
+  const zoom = zoomOf();
+  const frame = box.value.getBoundingClientRect();
+  const { scrollLeft, scrollTop: scrolled } = box.value;
   const out: Painted[] = [];
   const put = (cls: string, line: number, a: number, b: number, tail: boolean): void => {
     const el = textEl(line);
@@ -207,8 +226,8 @@ function paint(): void {
       return;
     }
     boxesOf(el, a, b).forEach((r, i, all) => out.push({
-      key: cls + line + ':' + a + ':' + i, cls, left: r.left - origin.left, top: r.top - origin.top,
-      width: r.width + (tail && i === all.length - 1 ? charWidth.value * 0.6 : 0), height: r.height,
+      key: cls + line + ':' + a + ':' + i, cls, left: (r.left - frame.left) / zoom + scrollLeft, top: (r.top - frame.top) / zoom + scrolled,
+      width: r.width / zoom + (tail && i === all.length - 1 ? charWidth.value * 0.6 : 0), height: r.height / zoom,
     }));
   };
   const lines = shown.value.flatMap(s => (s.row.kind === 'line' ? [s.row.line] : []));
@@ -250,8 +269,7 @@ function refresh(): void {
 }
 
 function place(e: { clientX: number; clientY: number }): Pos {
-  const origin = sheet.value!.getBoundingClientRect();
-  let at = heights.at(e.clientY - origin.top);
+  let at = heights.at((e.clientY - box.value!.getBoundingClientRect().top) / zoomOf() + box.value!.scrollTop);
   const rows = table.value.rows;
   // what is put in between is not a part of the document: the nearest line is
   while (at < rows.length - 1 && rows[at]!.kind !== 'line') {
@@ -289,7 +307,8 @@ function onDown(e: MouseEvent): void {
   }
   // the scrollbars are the page's own
   const b = box.value!.getBoundingClientRect();
-  if (e.clientX >= b.left + box.value!.clientWidth || e.clientY >= b.top + box.value!.clientHeight) {
+  const zoom = zoomOf();
+  if (e.clientX >= b.left + box.value!.clientWidth * zoom || e.clientY >= b.top + box.value!.clientHeight * zoom) {
     return;
   }
   e.preventDefault();
@@ -376,15 +395,19 @@ async function reveal(p: Pos, middle = false): Promise<void> {
   const el = textEl(p.line);
   const [caret] = el === null ? [] : boxesOf(el, p.ch, p.ch);
   if (caret !== undefined) {
+    const zoom = zoomOf();
     const b = box.value.getBoundingClientRect();
-    const edge = b.left + (gutter.value + 3) * charWidth.value;
-    if (caret.left < edge) {
-      box.value.scrollLeft -= edge - caret.left + 4 * charWidth.value;
-    } else if (caret.left > b.left + box.value.clientWidth - charWidth.value) {
-      box.value.scrollLeft += caret.left - b.left - box.value.clientWidth + 8 * charWidth.value;
+    const x = (caret.left - b.left) / zoom;
+    const above = (caret.top - b.top) / zoom;
+    const below = above + caret.height / zoom - seen;
+    const edge = (gutter.value + 3) * charWidth.value;
+    if (x < edge) {
+      box.value.scrollLeft -= edge - x + 4 * charWidth.value;
+    } else if (x > box.value.clientWidth - charWidth.value) {
+      box.value.scrollLeft += x - box.value.clientWidth + 8 * charWidth.value;
     }
-    if (caret.top < b.top || caret.top + caret.height > b.top + seen) {
-      box.value.scrollTop += caret.top < b.top ? caret.top - b.top : caret.top + caret.height - b.top - seen;
+    if (above < 0 || below > 0) {
+      box.value.scrollTop += above < 0 ? above : below;
     }
   }
 }
@@ -404,7 +427,7 @@ function vertical(p: Pos, dir: 1 | -1): Pos {
   const [caret] = el === null ? [] : boxesOf(el, p.ch, p.ch);
   if (caret !== undefined && box.value !== null) {
     goal ??= caret.left;
-    const y = caret.top + caret.height / 2 + dir * lineHeight.value;
+    const y = caret.top + caret.height / 2 + dir * lineHeight.value * zoomOf();
     const b = box.value.getBoundingClientRect();
     if (y > b.top && y < b.bottom) {
       return place({ clientX: goal, clientY: y });
