@@ -346,8 +346,12 @@ function onDown(e: MouseEvent): void {
     return;
   }
   e.preventDefault();
-  document.getSelection()?.removeAllRanges();
-  field.value?.focus({ preventScroll: true });
+  // the selection of a page with the field in focus is the caret of the field: taken away, nothing typed would come
+  if (document.activeElement !== field.value) {
+    document.getSelection()?.removeAllRanges();
+    field.value?.focus({ preventScroll: true });
+  }
+  rest();
   const p = place(e);
   const inGutter = e.target.closest('.me-gutter') !== null;
   unit = inGutter ? 3 : (Math.min(3, Math.max(1, e.detail)) as 1 | 2 | 3);

@@ -41,6 +41,22 @@ async function open(start: string[], props: Record<string, unknown> = {}) {
 }
 
 describe('typing', () => {
+  it('goes on after a press in another place: the field keeps its caret', async () => {
+    const e = await open(['one', 'two']);
+    const press = (line: number): boolean => e.w.find(`[data-me-line="${line}"] .me-text`).element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 1, clientY: 1 + line * 20 }));
+    press(0);
+    const field = e.field.element as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(field);
+    let taken = 0;
+    const was = document.getSelection.bind(document);
+    document.getSelection = () => Object.assign(was()!, { removeAllRanges: () => (taken += 1) });
+    field.setSelectionRange(0, 0);
+    press(1);
+    document.getSelection = was;
+    expect(taken, 'the selection of a focused field is its caret').toBe(0);
+    expect([field.selectionStart, field.selectionEnd, field.value]).toEqual([1, 1, '  ']);
+  });
+
   it('puts characters, breaks with the indent of the line, and deletes', async () => {
     const e = await open(['  ab']);
     await e.key('End');
