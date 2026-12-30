@@ -240,6 +240,7 @@ function select(head: Pos, anchor: Pos = head, keepGoal = false): void {
   }
 }
 
+const selectAll = (): void => select(clamp(doc.value, { line: Infinity, ch: 0 }), { line: 0, ch: 0 });
 const selectedText = (): string => (isEmpty(selection.value) ? '' : textOf(doc.value, ...ordered(selection.value)));
 
 type Painted = Box & { key: string; cls: string };
@@ -335,8 +336,13 @@ function stretch(p: Pos): [Pos, Pos] {
   return [p, p];
 }
 
+/** a or b — which is earlier */
+const before = (a: Pos, b: Pos): boolean => a.line < b.line || (a.line === b.line && a.ch < b.ch);
+
 function onDown(e: MouseEvent): void {
-  if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest('button, .me-inserted, .me-find') !== null) {
+  // the press that opens a menu: on a Mac it is also the left one with Control
+  const menu = e.button === 2 || (mac && e.button === 0 && e.ctrlKey);
+  if ((e.button !== 0 && !menu) || !(e.target instanceof Element) || e.target.closest('button, .me-inserted, .me-find') !== null) {
     return;
   }
   // the scrollbars are the page's own
@@ -353,6 +359,14 @@ function onDown(e: MouseEvent): void {
   }
   rest();
   const p = place(e);
+  if (menu) {
+    // what is selected under the pointer is what the menu is for; anywhere else it is for this place
+    const [a, b] = ordered(selection.value);
+    if (isEmpty(selection.value) || before(p, a) || before(b, p)) {
+      select(p);
+    }
+    return;
+  }
   const inGutter = e.target.closest('.me-gutter') !== null;
   unit = inGutter ? 3 : (Math.min(3, Math.max(1, e.detail)) as 1 | 2 | 3);
   if (e.shiftKey) {
@@ -552,20 +566,27 @@ function onComposed(e: CompositionEvent): void {
   setTimeout(onInput, 0);
 }
 
+/** The text in place of what is selected, as one step; an empty one deletes it. */
+function insert(text: string): void {
+  if (props.editable && (text !== '' || !isEmpty(selection.value))) {
+    put(replaced(selection.value, text), 'other');
+  }
+}
+
 function onPaste(e: ClipboardEvent): void {
   if (props.editable) {
     e.preventDefault();
     const text = e.clipboardData?.getData('text/plain') ?? '';
     if (text !== '') {
-      put(replaced(selection.value, text), 'other');
+      insert(text);
     }
   }
 }
 
 function onCut(e: ClipboardEvent): void {
   onCopy(e);
-  if (props.editable && e.defaultPrevented) {
-    put(replaced(selection.value, ''), 'other');
+  if (e.defaultPrevented) {
+    insert('');
   }
 }
 
@@ -662,7 +683,7 @@ function onKey(e: KeyboardEvent): void {
   }
   if (mod && !e.altKey && !e.shiftKey && key === 'a') {
     e.preventDefault();
-    select(clamp(doc.value, { line: Infinity, ch: 0 }), { line: 0, ch: 0 });
+    selectAll();
     return;
   }
   if (mod && !e.altKey && !e.shiftKey && key === 'f') {
@@ -845,7 +866,7 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  goTo, openFind, selectedText,
+  goTo, openFind, selectedText, selectAll, insert,
   focus: () => field.value?.focus({ preventScroll: true }),
   scrollTo: (at: { top?: number; left?: number }) => box.value?.scrollTo(at),
 });
@@ -871,7 +892,7 @@ defineExpose({
       <div ref="sheet" class="me-sheet" :style="{ height: total + 'px', minWidth: wrap ? undefined : `calc(${longest + gutter + aside + 5} * 1ch)` }">
         <span ref="probe" class="me-probe" aria-hidden="true">0000000000</span>
         <textarea
-          ref="field" class="me-field" :class="{ 'me-composing': composing }" :readonly="!editable" tabindex="0" :aria-label="label" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" :style="fieldAt"
+          ref="field" data-me-field class="me-field" :class="{ 'me-composing': composing }" :readonly="!editable" tabindex="0" :aria-label="label" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" :style="fieldAt"
           @keydown="onKey" @focus="onFocus" @blur="focused = false" @beforeinput="onBeforeInput($event as InputEvent)" @input="onInput" @paste="onPaste"
           @compositionstart="composing = editable" @compositionend="onComposed"
         />

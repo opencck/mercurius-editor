@@ -59,6 +59,35 @@ describe('Editor', () => {
     expect(w.find('.me-text').text()).not.toContain('\u202e');
   });
 
+  it('puts the caret where the right button is pressed, and keeps a selection it is pressed on', async () => {
+    const w = await make({ lines: ['one', 'two', 'three', 'four'] });
+    const press = (y: number): Promise<void> => w.get('.me-box').trigger('mousedown', { button: 2, clientX: 5, clientY: y });
+    await field(w).trigger('keydown', { key: 'ArrowDown', shiftKey: true });
+    await field(w).trigger('keydown', { key: 'End', shiftKey: true });
+    await press(25);
+    expect(copied(w)).toBe('one\ntwo');
+    await press(65);
+    expect(w.emitted('select')!.at(-1)).toEqual([{ anchor: { line: 3, ch: 0 }, head: { line: 3, ch: 0 } }]);
+    expect(document.activeElement).toBe(field(w).element);
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 5, clientY: 5 }));
+    expect(copied(w), 'nothing is dragged by it').toBe('');
+  });
+
+  it('selects all, deletes what is selected and puts a text in for a menu of the application', async () => {
+    const w = await make({ lines: ['one', 'two'], editable: true });
+    const it = w.vm as unknown as { selectAll(): void; insert(text: string): void; selectedText(): string };
+    it.selectAll();
+    expect(it.selectedText()).toBe('one\ntwo');
+    it.insert('');
+    expect(w.emitted('change')!.at(-1)).toEqual([['']]);
+    it.insert('a\r\nb');
+    expect(w.emitted('change')!.at(-1)).toEqual([['a', 'b']]);
+    await w.setProps({ editable: false });
+    it.selectAll();
+    it.insert('no');
+    expect(w.emitted('change')).toHaveLength(2);
+  });
+
   it('selects by the keyboard and copies the whole of what is selected', async () => {
     const w = await make({ lines: many });
     await field(w).trigger('keydown', { key: 'ArrowRight', shiftKey: true });
